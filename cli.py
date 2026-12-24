@@ -8,6 +8,7 @@ from pathlib import Path
 import librosa
 
 from cleanup import cleanup
+from play import play
 from score import parse_key, render
 from transcribe import transcribe
 
@@ -23,6 +24,7 @@ def parse_args():
     common.add_argument("--min-len", type=float, default=0.08, help="drop shorter notes (s)")
     common.add_argument("--merge-gap", type=float, default=0.06,
                         help="join same-pitch notes closer than this (s)")
+    common.add_argument("--play", action="store_true", help="play the score when it is done")
 
     ap = argparse.ArgumentParser(description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -30,8 +32,12 @@ def parse_args():
     rec.add_argument("--bars", type=int, default=4)
     file = sub.add_parser("file", parents=[common], help="use an existing WAV")
     file.add_argument("wav")
+    player = sub.add_parser("play", help="play a score made earlier")
+    player.add_argument("score", help="its .mid, .svg or .musicxml, e.g. out/twinkle.svg")
 
     args = ap.parse_args()
+    if args.cmd == "play":
+        return args
     if args.key:
         try:
             parse_key(args.key)  # fail before recording, not after
@@ -45,6 +51,11 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if args.cmd == "play":
+        try:
+            return play(args.score)
+        except FileNotFoundError as e:
+            raise SystemExit(str(e))
     if args.cmd == "record":
         from record import record
         beats = int(args.beats)
@@ -63,6 +74,8 @@ def main():
     print("notes:   ", " ".join(librosa.midi_to_note(m, unicode=False) for _, _, m in q))
     print(f"svg:      {svg}\nmusicxml: {xml}\nmidi:     {mid}")
     subprocess.run(["open", svg])
+    if args.play:
+        play(mid)
 
 
 if __name__ == "__main__":
