@@ -1,0 +1,16 @@
+[project]
+name = "hum2score"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "gradio>=6.34.0",
+    "librosa>=1.1.0",
+    "music21>=10.5.3",
+    "numpy>=2.5.5",
+    "pretty-midi>=0.2.11.post0",
+    "sounddevice>=0.5.6",
+    "soundfile>=0.14.0",
+    "verovio>=6.5.0",
+]
