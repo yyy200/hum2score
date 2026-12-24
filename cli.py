@@ -22,7 +22,7 @@ def parse_args():
     common.add_argument("--ts", default="4/4", help="time signature")
     common.add_argument("--key", help="G, Bb, F#m ... (default: detect)")
     common.add_argument("--min-len", type=float, default=0.08, help="drop shorter notes (s)")
-    common.add_argument("--merge-gap", type=float, default=0.06,
+    common.add_argument("--merge-gap", type=float, default=0,
                         help="join same-pitch notes closer than this (s)")
     common.add_argument("--play", action="store_true", help="play the score when it is done")
 

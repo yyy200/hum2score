@@ -2,7 +2,7 @@
 from dataclasses import replace
 
 
-def cleanup(notes, bpm, grid=4, min_len=0.08, min_conf=0.3, merge_gap=0.06, anchor_first=False):
+def cleanup(notes, bpm, grid=4, min_len=0.08, min_conf=0.3, merge_gap=0, anchor_first=False):
     """Return [(start_step, end_step, midi)], with `grid` steps per beat."""
     step = 60 / bpm / grid
     notes = [replace(n) for n in sorted(notes, key=lambda n: n.start)
