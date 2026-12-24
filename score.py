@@ -28,6 +28,9 @@ def render(q, bpm, ts="4/4", key=None, out="out/score", grid=4):
         name = pitch.Pitch(midi).nameWithOctave
         part.append(note.Note(name, quarterLength=Fraction(end - start, grid)))
         pos = end
+    bar = meter.TimeSignature(ts).barDuration.quarterLength
+    if missing := -Fraction(pos, grid) % Fraction(bar):
+        part.append(note.Rest(quarterLength=missing))  # fill the last bar
 
     k = parse_key(key) if key else part.analyze("key")
     k = m21key.Key(k.tonic, k.mode)  # a plain key signature, without analysis extras
