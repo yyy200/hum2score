@@ -1,5 +1,6 @@
 """hum2score: hum or play a melody, get sheet music."""
 import argparse
+import json
 import subprocess
 from datetime import datetime
 from fractions import Fraction
@@ -30,6 +31,7 @@ def parse_args():
     sub = ap.add_subparsers(dest="cmd", required=True)
     rec = sub.add_parser("record", parents=[common], help="record from the mic")
     rec.add_argument("--bars", type=int, default=4)
+    rec.add_argument("--tune", help="what you will hum, to test on it later (see tests/tunes.json)")
     file = sub.add_parser("file", parents=[common], help="use an existing WAV")
     file.add_argument("wav")
     player = sub.add_parser("play", help="play a score made earlier")
@@ -59,9 +61,11 @@ def main():
     if args.cmd == "record":
         from record import record
         beats = int(args.beats)
-        wav = f"out/take-{datetime.now():%Y%m%d-%H%M%S}.wav"
+        wav = f"hums/take-{datetime.now():%Y%m%d-%H%M%S}.wav"
         print(f"{beats} clicks count-in, then {args.bars} bars. Use headphones.")
         record(wav, args.bpm, args.bars, count_in=beats, beats_per_bar=beats)
+        settings = {"bpm": args.bpm, "grid": args.grid, "tune": args.tune}
+        Path(wav).with_suffix(".json").write_text(json.dumps(settings))
         print(f"take:     {wav}")
     else:
         wav = args.wav
