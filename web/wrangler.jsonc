@@ -6,7 +6,7 @@
   "workers_dev": true,
   "preview_urls": false,
   "assets": { "directory": "public" },
-  // The first deploy creates these two and writes their ids here.
-  "kv_namespaces": [{ "binding": "HUMS" }],
-  "d1_databases": [{ "binding": "DB", "database_name": "hum2score" }]
+  // The live storage. Without these ids, a deploy could attach new, empty storage.
+  "kv_namespaces": [{ "binding": "HUMS", "id": "863a1fd6a95046c8b69435da59ec3e2a" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "hum2score", "database_id": "16f71278-7b51-4a31-897e-1ff1b155f4ae" }]
 }
