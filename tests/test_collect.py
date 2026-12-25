@@ -24,9 +24,9 @@ def send(url, data, query, method="POST"):
 
 def test_send_and_delete(url, tmp_path):
     wav = urlopen(f"{url}/tune/twinkle").read()
-    take = send(url, wav, "take?tune=twinkle&singer=Nana")["take"]
+    take = send(url, wav, "take?tune=twinkle&singer=Nana&style=da")["take"]
     label = json.loads((tmp_path / f"{take}.json").read_text())
-    assert (label["tune"], label["singer"]) == ("twinkle", "Nana")
+    assert (label["tune"], label["singer"], label["style"]) == ("twinkle", "Nana", "da")
     assert (tmp_path / f"{take}.wav").read_bytes() == wav
     send(url, None, f"take/{take}", "DELETE")
     assert not list(tmp_path.iterdir())

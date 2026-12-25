@@ -1,4 +1,4 @@
-"""Collect hums from phones on the same Wi-Fi: pick a tune, hear it, hum it, send it to hums/.
+"""Collect hums from phones on the same Wi-Fi: pick a tune, hear it, sing it, send it to hums/.
 
 Phones only allow the microphone over HTTPS, so this makes its own certificate. Each phone
 warns about it once.
@@ -45,10 +45,10 @@ def reference(tune):
     return wav.getvalue()
 
 
-def save(wav, tune, singer):
+def save(wav, tune, singer, style="hum"):
     """Check a take and store it with its label. Returns its id."""
     singer = " ".join(singer.split())[:40]
-    if tune not in TUNES or not singer:
+    if tune not in TUNES or not singer or style not in ("hum", "da"):
         raise ValueError("Pick a tune and enter a name.")
     try:
         audio, sr = sf.read(io.BytesIO(wav))
@@ -58,7 +58,7 @@ def save(wav, tune, singer):
         raise ValueError("That was too short or too quiet. Please try again.")
     now = datetime.now()
     take = f"phone-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
-    label = {"bpm": TUNES[tune]["bpm"], "grid": 4, "tune": tune, "singer": singer,
+    label = {"bpm": TUNES[tune]["bpm"], "grid": 4, "tune": tune, "singer": singer, "style": style,
              "consent": CONSENT, "sent": now.isoformat(timespec="seconds")}
     HUMS.mkdir(exist_ok=True)
     (HUMS / f"{take}.wav").write_bytes(wav)
@@ -101,7 +101,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply({"error": "That recording is too long."}, status=413)
         query = parse_qs(urlparse(self.path).query)
         try:
-            take = save(self.rfile.read(size), query.get("tune", [""])[0], query.get("singer", [""])[0])
+            take = save(self.rfile.read(size), query.get("tune", [""])[0], query.get("singer", [""])[0],
+                        query.get("style", ["hum"])[0])
         except ValueError as e:
             return self.reply({"error": str(e)}, status=400)
         print(f"saved hums/{take}.wav")

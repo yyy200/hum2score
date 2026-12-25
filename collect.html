@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hum a tune</title>
+<title>Sing a tune</title>
 <style>
   :root { color-scheme: light dark; --line: #8886; --accent: #b3261e; }
   * { box-sizing: border-box; }
@@ -30,8 +30,8 @@
 </style>
 
 <main id="pick">
-  <h1>Hum a tune</h1>
-  <label for="singer">Who is humming?</label>
+  <h1>Sing a tune</h1>
+  <label for="singer">Who is singing?</label>
   <input type="text" id="singer" maxlength="40" autocomplete="off" placeholder="Name or nickname">
   <h2>Pick a tune</h2>
   <div id="tunes"></div>
@@ -40,14 +40,14 @@
 <main id="hum" hidden>
   <button id="back">Back to tunes</button>
   <h2 id="title"></h2>
-  <p>Listen first, then hum it once through. Any pitch is fine, and hum rather than sing the words.</p>
+  <p>Listen first, then sing it once through on “da”, with a new “da” for every note: da da da. Any pitch is fine. Please don’t hum or sing the words.</p>
   <button id="listen" class="wide">Play the tune</button>
-  <button id="record" class="main wide">Start humming</button>
+  <button id="record" class="main wide">Start singing</button>
   <div id="meter" hidden><div id="level"></div></div>
   <div id="review" hidden>
     <audio id="playback" controls></audio>
     <label class="check"><input type="checkbox" id="consent"><span id="wording"></span></label>
-    <div class="row"><button id="redo">Hum again</button>
+    <div class="row"><button id="redo">Sing again</button>
       <button id="send" class="main" disabled>Send</button></div>
   </div>
 </main>
@@ -123,7 +123,7 @@ async function start() {
     if (!navigator.mediaDevices) throw new Error('This browser blocks the microphone here. Use the https link.');
     context = new AudioContext();
     context.resume();
-    // Phone call clean-up would treat a hum as noise, so turn it off.
+    // Phone call clean-up can treat singing as noise, so turn it off.
     mic = await navigator.mediaDevices.getUserMedia({audio:
       {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
     const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
@@ -141,7 +141,7 @@ async function start() {
     context.createMediaStreamSource(mic).connect(tap).connect(context.destination);
     $('meter').hidden = false; $('listen').disabled = true; $('back').disabled = true;
     $('record').textContent = 'Stop';
-    say('Recording. Hum now, then press Stop.');
+    say('Recording. Sing “da da da” now, then press Stop.');
     timer = setTimeout(stop, 60000);
   } catch (e) {
     release();
@@ -161,7 +161,7 @@ function stop() {
   const rate = context.sampleRate;
   release();
   $('meter').hidden = true; $('listen').disabled = false; $('back').disabled = false;
-  $('record').textContent = 'Start humming';
+  $('record').textContent = 'Start singing';
   const length = chunks.reduce((n, c) => n + c.length, 0);
   let peak = 0;
   for (const c of chunks) for (const x of c) peak = Math.max(peak, Math.abs(x));
@@ -198,7 +198,7 @@ $('send').onclick = async () => {
   $('send').disabled = $('redo').disabled = true;
   say('Sending…');
   try {
-    const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer()}),
+    const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer(), style: 'da'}),
                               {method: 'POST', body: take});
     const answer = await reply.json();
     if (!reply.ok) throw new Error(answer.error);

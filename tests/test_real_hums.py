@@ -48,7 +48,8 @@ def test_real_hum(wav, info):
 def test_family_average():
     """Hums sent from phones. "off_tune" marks takes that stray too far from the tune to judge."""
     found = [(wav, info) for wav, info in takes()
-             if wav.stem.startswith("phone-20261224") and not info.get("off_tune")]
+             if wav.stem.startswith("phone-20261224") and not info.get("off_tune")
+             and info.get("style", "hum") == "hum"]
     if not found:
         pytest.skip("the family takes are not on this computer")
     assert sum(score(*t)[0] for t in found) / len(found) >= 79.5
@@ -58,7 +59,8 @@ if __name__ == "__main__":
     by_singer = defaultdict(list)
     for wav, info in takes():
         pct, got = score(wav, info)
-        by_singer[info.get("singer", "mac") + (" (off tune)" if info.get("off_tune") else "")].append(pct)
+        group = f"{info.get('singer', 'mac')}, {info.get('style', 'hum')}"
+        by_singer[group + (", off tune" if info.get("off_tune") else "")].append(pct)
         print(f"{wav.stem:32}{info['tune']:24}{info.get('singer', ''):12}{pct:4.0f}%  got: {got}")
     for singer, pcts in by_singer.items():
         print(f"{singer:20}{len(pcts):3} takes  {sum(pcts) / len(pcts):4.0f}%")
