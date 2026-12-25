@@ -40,6 +40,10 @@ def parse_args():
     args = ap.parse_args()
     if args.cmd == "play":
         return args
+    if args.cmd == "record" and args.tune:
+        tunes = json.loads((Path(__file__).parent / "tests/tunes.json").read_text())
+        if args.tune not in tunes:
+            ap.error(f"unknown tune {args.tune}. Add it to tests/tunes.json or use: {', '.join(tunes)}")
     if args.key:
         try:
             parse_key(args.key)  # fail before recording, not after

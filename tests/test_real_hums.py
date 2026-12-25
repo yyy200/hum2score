@@ -15,7 +15,10 @@ from transcribe import transcribe
 
 ROOT = Path(__file__).parent.parent
 TUNES = json.loads((ROOT / "tests/tunes.json").read_text())
-FLOOR = {"take-20261224-141445-fixed": 100, "take-20261224-141723-fixed": 92}  # don't get worse
+FLOOR = {  # today's match %, so it can't get worse unnoticed
+    "take-20261224-141445-fixed": 100, "take-20261224-141723-fixed": 92,
+    "take-20261224-172651": 73, "take-20261224-173218": 75,
+}
 
 
 def takes():

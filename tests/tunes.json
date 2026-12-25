@@ -1,4 +1,13 @@
 {
   "twinkle": "C4 C4 G4 G4 A4 A4 G4 F4 F4 E4 E4 D4 D4 C4",
-  "waltz": "D4 Bb3 A3 G3 G3 G3 A3 Bb3 G3 D4 Eb4 D4 D4 C4"
+  "waltz": "D4 Bb3 A3 G3 G3 G3 A3 Bb3 G3 D4 Eb4 D4 D4 C4",
+  "happy_birthday": "C4 C4 D4 C4 F4 E4 C4 C4 D4 C4 G4 F4 C4 C4 C5 A4 F4 E4 D4 Bb4 Bb4 A4 F4 G4 F4",
+  "ode_to_joy": "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4 D4 D4",
+  "jingle_bells": "E4 E4 E4 E4 E4 E4 E4 G4 C4 D4 E4 F4 F4 F4 F4 F4 E4 E4 E4 E4 D4 D4 E4 D4 G4",
+  "silent_night": "G4 A4 G4 E4 G4 A4 G4 E4 D5 D5 B4 C5 C5 G4",
+  "frere_jacques": "C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4 E4 F4 G4",
+  "mary_had_a_little_lamb": "E4 D4 C4 D4 E4 E4 E4 D4 D4 D4 E4 G4 G4",
+  "row_your_boat": "C4 C4 C4 D4 E4 E4 D4 E4 F4 G4",
+  "london_bridge": "G4 A4 G4 F4 E4 F4 G4 D4 E4 F4 E4 F4 G4",
+  "amazing_grace": "G3 C4 E4 C4 E4 D4 C4 A3 G3 G3 C4 E4 C4 E4 D4 G4"
 }
