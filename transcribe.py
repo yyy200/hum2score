@@ -35,7 +35,26 @@ def transcribe(wav, engine="pyin"):
 
 
 def _pyin(wav):
-    return cut_notes(*track(librosa.load(wav, sr=SR)[0]))
+    return cut_notes(*track(_even_out(librosa.load(wav, sr=SR)[0])))
+
+
+def _even_out(y):
+    """Undo a sudden volume change, which some phones make when they switch microphone mode.
+
+    The switch shows as a moment of pure digital silence with a much quieter side.
+    """
+    parts, start = [], 0
+    for a, b in [*_runs(np.abs(y) < 2e-5), (len(y), len(y))]:
+        if b - a >= 0.04 * SR or a == len(y):
+            if a - start >= SR:
+                parts.append(slice(start, a))
+            start = b
+    levels = [np.percentile(librosa.feature.rms(y=y[p])[0], 90) for p in parts]
+    y = y.copy()
+    for part, level in zip(parts, levels):
+        if 4 < max(levels) / level < 40:  # quieter still is a silent room, not a voice
+            y[part] *= max(levels) / level
+    return y
 
 
 def track(y):

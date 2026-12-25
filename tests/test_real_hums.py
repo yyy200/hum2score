@@ -45,14 +45,15 @@ def test_real_hum(wav, info):
     assert pct >= FLOOR[wav.stem], got
 
 
-def test_family_average():
-    """Hums sent from phones. "off_tune" marks takes that stray too far from the tune to judge."""
+@pytest.mark.parametrize("style, floor", [("hum", 79.5), ("da", 70)])
+def test_family_average(style, floor):
+    """Takes sent from phones that evening. "off_tune" marks ones too far from the tune to judge."""
     found = [(wav, info) for wav, info in takes()
-             if wav.stem.startswith("phone-20261224") and not info.get("off_tune")
-             and info.get("style", "hum") == "hum"]
+             if "phone-20261224" < wav.stem < "phone-20261224-2017" and not info.get("off_tune")
+             and info.get("style", "hum") == style]
     if not found:
         pytest.skip("the family takes are not on this computer")
-    assert sum(score(*t)[0] for t in found) / len(found) >= 79.5
+    assert sum(score(*t)[0] for t in found) / len(found) >= floor
 
 
 if __name__ == "__main__":

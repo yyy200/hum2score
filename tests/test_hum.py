@@ -41,6 +41,16 @@ def test_quiet_background_is_ignored(tmp_path):
     assert heard(tmp_path / "hum.wav", "pyin") == expected(MELODIES["twinkle"])
 
 
+def test_phone_that_starts_quiet(tmp_path):
+    """Some phones record 25 dB too quietly, drop out for 0.1 s, then record normally."""
+    audio = hum(MELODIES["twinkle"])
+    switch = int(3 * 60 / BPM * SR)  # between two notes
+    audio[:switch] *= 0.05
+    audio[switch - int(0.03 * SR):switch + int(0.03 * SR)] = 0
+    sf.write(tmp_path / "hum.wav", audio, SR)
+    assert heard(tmp_path / "hum.wav", "pyin") == expected(MELODIES["twinkle"])
+
+
 @pytest.mark.parametrize("leak", [0.3, 0.01, 0])  # speakers, quiet speakers, headphones
 def test_record_lines_up_with_the_click(leak, tmp_path, monkeypatch):
     import record

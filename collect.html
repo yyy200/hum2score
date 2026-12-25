@@ -21,6 +21,9 @@
                      border: 1px solid var(--line); background: none; color: inherit; }
   #tunes button { display: flex; justify-content: space-between; width: 100%; margin-top: .5rem;
                   text-align: left; }
+  fieldset { border: 0; padding: 0; margin: 1rem 0; } legend { padding: 0; }
+  fieldset label { display: flex; gap: .6rem; align-items: center; min-height: 2.75rem; }
+  fieldset input { width: 1.4rem; height: 1.4rem; }
   .check { display: flex; gap: .6rem; align-items: start; margin: 1rem 0; }
   .check input { width: 1.4rem; height: 1.4rem; flex: none; }
   #meter { height: .6rem; border-radius: 1rem; background: var(--line); margin: 1rem 0; overflow: hidden; }
@@ -40,14 +43,19 @@
 <main id="hum" hidden>
   <button id="back">Back to tunes</button>
   <h2 id="title"></h2>
-  <p>Listen first, then sing it once through on “da”, with a new “da” for every note: da da da. Any pitch is fine. Please don’t hum or sing the words.</p>
+  <p>Listen first, then do it once through. Any pitch is fine, but please don’t sing the words.</p>
   <button id="listen" class="wide">Play the tune</button>
-  <button id="record" class="main wide">Start singing</button>
+  <fieldset>
+    <legend>How will you do it?</legend>
+    <label><input type="radio" name="style" value="hum" checked> Hum: mm mm mm</label>
+    <label><input type="radio" name="style" value="da"> Sing: da da da</label>
+  </fieldset>
+  <button id="record" class="main wide">Start</button>
   <div id="meter" hidden><div id="level"></div></div>
   <div id="review" hidden>
     <audio id="playback" controls></audio>
     <label class="check"><input type="checkbox" id="consent"><span id="wording"></span></label>
-    <div class="row"><button id="redo">Sing again</button>
+    <div class="row"><button id="redo">Try again</button>
       <button id="send" class="main" disabled>Send</button></div>
   </div>
 </main>
@@ -57,7 +65,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const player = new Audio();
-let tune, tuneUrl, take, sent, mic, context, chunks = [], counts = {}, titles = {}, timer;
+let tune, tuneUrl, take, style, sent, mic, context, chunks = [], counts = {}, titles = {}, timer;
 
 const say = text => $('status').textContent = text;
 const singer = () => $('singer').value.trim();
@@ -133,15 +141,23 @@ async function start() {
     URL.revokeObjectURL(module);
     const tap = new AudioWorkletNode(context, 'tap', {channelCount: 1, channelCountMode: 'explicit'});
     chunks = [];
+    let ready = false;
     tap.port.onmessage = ({data}) => {
+      if (!ready) return;
       chunks.push(data);
       if (chunks.length % 8 == 0)
         $('level').style.width = Math.min(100, 300 * Math.max(...data.map(Math.abs))) + '%';
     };
     context.createMediaStreamSource(mic).connect(tap).connect(context.destination);
     $('meter').hidden = false; $('listen').disabled = true; $('back').disabled = true;
+    document.querySelector('fieldset').disabled = true;
+    style = document.querySelector('[name=style]:checked').value;
+    // Some phones record very quietly for the first 3.4 seconds, so nothing is kept until 4.
+    for (let n = 4; n; n--) { say(`Get ready… ${n}`); await new Promise(r => setTimeout(r, 1000)); }
+    if (!context) return;
+    ready = true;
     $('record').textContent = 'Stop';
-    say('Recording. Sing “da da da” now, then press Stop.');
+    say(style === 'da' ? 'Go! Sing “da da da”, then press Stop.' : 'Go! Hum the tune, then press Stop.');
     timer = setTimeout(stop, 60000);
   } catch (e) {
     release();
@@ -155,13 +171,14 @@ function release() {
   mic?.getTracks().forEach(t => t.stop());
   context?.close();
   mic = context = null;
+  document.querySelector('fieldset').disabled = false;
 }
 
 function stop() {
   const rate = context.sampleRate;
   release();
   $('meter').hidden = true; $('listen').disabled = false; $('back').disabled = false;
-  $('record').textContent = 'Start singing';
+  $('record').textContent = 'Start';
   const length = chunks.reduce((n, c) => n + c.length, 0);
   let peak = 0;
   for (const c of chunks) for (const x of c) peak = Math.max(peak, Math.abs(x));
@@ -198,7 +215,7 @@ $('send').onclick = async () => {
   $('send').disabled = $('redo').disabled = true;
   say('Sending…');
   try {
-    const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer(), style: 'da'}),
+    const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer(), style}),
                               {method: 'POST', body: take});
     const answer = await reply.json();
     if (!reply.ok) throw new Error(answer.error);
