@@ -22,11 +22,12 @@ def send(url, data, query, method="POST"):
     return json.load(urlopen(Request(f"{url}/{query}", data=data, method=method)))
 
 
-def test_send_and_delete(url, tmp_path):
+@pytest.mark.parametrize("style", collect.STYLES)
+def test_send_and_delete(style, url, tmp_path):
     wav = urlopen(f"{url}/tune/twinkle").read()
-    take = send(url, wav, "take?tune=twinkle&singer=Nana&style=da")["take"]
+    take = send(url, wav, f"take?tune=twinkle&singer=Nana&style={style}")["take"]
     label = json.loads((tmp_path / f"{take}.json").read_text())
-    assert (label["tune"], label["singer"], label["style"]) == ("twinkle", "Nana", "da")
+    assert (label["tune"], label["singer"], label["style"]) == ("twinkle", "Nana", style)
     assert (tmp_path / f"{take}.wav").read_bytes() == wav
     send(url, None, f"take/{take}", "DELETE")
     assert not list(tmp_path.iterdir())
@@ -34,6 +35,7 @@ def test_send_and_delete(url, tmp_path):
 
 @pytest.mark.parametrize("query, data", [
     ("take?tune=nope&singer=Nana", b"x"), ("take?tune=twinkle", b"x"),
+    ("take?tune=twinkle&singer=Nana&style=nope", b"x"),
     ("take?tune=twinkle&singer=Nana", b"not audio")])
 def test_bad_takes_are_refused(url, tmp_path, query, data):
     with pytest.raises(HTTPError):

@@ -28,6 +28,7 @@ CERT = ROOT / ".cert"
 PORT = 8443
 MAX_BYTES = 20_000_000  # about 3 minutes
 CONSENT = "Keep this recording on this Mac to test and improve hum2score."
+STYLES = ("hum", "da", "words", "piano")
 TUNES = {name: tune for name, tune in json.loads((ROOT / "tests/tunes.json").read_text()).items()
          if "beats" in tune}
 
@@ -48,7 +49,7 @@ def reference(tune):
 def save(wav, tune, singer, style="hum"):
     """Check a take and store it with its label. Returns its id."""
     singer = " ".join(singer.split())[:40]
-    if tune not in TUNES or not singer or style not in ("hum", "da"):
+    if tune not in TUNES or not singer or style not in STYLES:
         raise ValueError("Pick a tune and enter a name.")
     try:
         audio, sr = sf.read(io.BytesIO(wav))
