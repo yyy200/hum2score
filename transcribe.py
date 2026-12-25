@@ -15,6 +15,8 @@ EDGE_FRAMES = 17  # shortest scoop or fall that counts as its own note
 DIP = 0.5         # lower = fewer cuts between repeated notes
 SPLIT_COST = 11   # higher = more wobble tolerated inside one note
 OFF_KEY = 0.5     # semitones of doubt a note outside the key has to overcome
+QUIET = 0.1       # sounds below this share of the loud parts are background
+BLIP_FRAMES = 26  # longest stray sound to drop when it is far off the tune
 
 
 @dataclass
@@ -48,18 +50,29 @@ def _pyin(wav):
                 c = clarity[a + i:a + j]
                 pitch = np.median(midi[a + i:a + j][c >= np.median(c)])  # the clearest half
                 pieces.append((a + i, a + j, pitch, i > 0))
+    pieces = _tidy(pieces, loud)
     if not pieces:
         return []
 
     notes = []
     pitches = _snap([p[2] for p in pieces], [p[1] - p[0] for p in pieces])
     for (a, b, _, joined), pitch in zip(pieces, pitches):
-        if joined and notes[-1][2] == pitch:
+        if joined and notes and notes[-1][1:] == [a, pitch]:
             notes[-1][1] = b
         else:
             notes.append([a, b, pitch])
     return [Note(float(a * HOP / sr), float(b * HOP / sr), int(p), float(clarity[a:b].mean()))
             for a, b, p in notes]
+
+
+def _tidy(pieces, loud):
+    """Drop sounds that aren't the tune."""
+    floor = QUIET * np.percentile(loud, 90)
+    pieces = [p for p in pieces if loud[p[0]:p[1]].mean() >= floor]
+    # A blip far from both its neighbours is a breath or a tracking slip.
+    return [p for i, p in enumerate(pieces)
+            if not (0 < i < len(pieces) - 1 and p[1] - p[0] < BLIP_FRAMES
+                    and min(abs(p[2] - pieces[i - 1][2]), abs(p[2] - pieces[i + 1][2])) > 8)]
 
 
 def _runs(mask):

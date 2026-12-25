@@ -3,6 +3,7 @@
 The takes are recordings of a voice, so git ignores them and these tests skip without them.
 """
 import json
+from collections import defaultdict
 from pathlib import Path
 
 import librosa
@@ -32,7 +33,7 @@ def takes():
 def score(wav, info):
     """Match % in whichever key it was hummed, and the notes heard."""
     got = [m for *_, m in cleanup(transcribe(wav), info["bpm"], info["grid"])]
-    want = [int(librosa.note_to_midi(n)) for n in TUNES[info["tune"]]["notes"].split()]
+    want = [int(librosa.note_to_midi(n)) for n in (info.get("notes") or TUNES[info["tune"]]["notes"]).split()]
     best = max(match([m + shift for m in want], got) for shift in range(-36, 37)) if got else 0
     return best, " ".join(librosa.midi_to_note(m, unicode=False) for m in got)
 
@@ -44,7 +45,20 @@ def test_real_hum(wav, info):
     assert pct >= FLOOR[wav.stem], got
 
 
+def test_family_average():
+    """Hums sent from phones. "off_tune" marks takes that stray too far from the tune to judge."""
+    found = [(wav, info) for wav, info in takes()
+             if wav.stem.startswith("phone-20261224") and not info.get("off_tune")]
+    if not found:
+        pytest.skip("the family takes are not on this computer")
+    assert sum(score(*t)[0] for t in found) / len(found) >= 79.5
+
+
 if __name__ == "__main__":
+    by_singer = defaultdict(list)
     for wav, info in takes():
         pct, got = score(wav, info)
+        by_singer[info.get("singer", "mac") + (" (off tune)" if info.get("off_tune") else "")].append(pct)
         print(f"{wav.stem:32}{info['tune']:24}{info.get('singer', ''):12}{pct:4.0f}%  got: {got}")
+    for singer, pcts in by_singer.items():
+        print(f"{singer:20}{len(pcts):3} takes  {sum(pcts) / len(pcts):4.0f}%")

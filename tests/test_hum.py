@@ -35,6 +35,12 @@ def test_wobbly_voice(name, tmp_path):
     assert heard(tmp_path / "hum.wav", "pyin") == expected(MELODIES[name])
 
 
+def test_quiet_background_is_ignored(tmp_path):
+    other = 0.03 * hum([("C5", 2)], transpose=0)
+    sf.write(tmp_path / "hum.wav", np.concatenate([other, hum(MELODIES["twinkle"]), other]), SR)
+    assert heard(tmp_path / "hum.wav", "pyin") == expected(MELODIES["twinkle"])
+
+
 @pytest.mark.parametrize("leak", [0.3, 0.01, 0])  # speakers, quiet speakers, headphones
 def test_record_lines_up_with_the_click(leak, tmp_path, monkeypatch):
     import record
