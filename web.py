@@ -64,7 +64,8 @@ def build():
     (public / "index.html").write_bytes((collect.ROOT / "collect.html").read_bytes())
     (public / "_headers").write_text(HEADERS)
     titles = {name: tune["title"] for name, tune in collect.TUNES.items()}
-    (public / "tunes").write_text(json.dumps({"consent": CONSENT, "invite": True, "tunes": titles}))
+    (public / "tunes").write_text(json.dumps({"consent": CONSENT, "invite": True, "tunes": titles,
+                                                 "words": collect.WORDS}))
     for name, tune in collect.TUNES.items():
         (public / "tune" / name).write_bytes(collect.reference(tune))
         (public / "sheet" / name).write_text(collect.sheet(name))

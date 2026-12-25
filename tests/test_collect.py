@@ -54,6 +54,13 @@ def test_sheet_shows_every_note(name):
 
 
 @pytest.mark.parametrize("name", collect.TUNES)
+def test_words_fit_the_notes(name):
+    tune = collect.TUNES[name]
+    syllables = re.split("[ -]", tune["words"].replace(" / ", " "))
+    assert len(syllables) + tune["words"].count("~") == len(tune["notes"].split())
+
+
+@pytest.mark.parametrize("name", collect.TUNES)
 def test_reference_plays_the_right_notes(name, tmp_path):
     tune = collect.TUNES[name]
     (tmp_path / "ref.wav").write_bytes(collect.reference(tune))

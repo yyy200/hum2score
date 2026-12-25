@@ -34,6 +34,8 @@ CONSENT = "Keep this recording on this Mac to test and improve hum2score."
 STYLES = ("hum", "da", "words", "piano")
 TUNES = {name: tune for name, tune in json.loads((ROOT / "tests/tunes.json").read_text()).items()
          if "beats" in tune}
+# In the file, "-" splits syllables, "~" holds one for an extra note and "/" starts a new line.
+WORDS = {name: re.sub("[-~]", "", tune["words"]).replace(" / ", "\n") for name, tune in TUNES.items()}
 
 
 def reference(tune):
@@ -119,7 +121,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/":
             self.reply((ROOT / "collect.html").read_bytes(), "text/html; charset=utf-8")
         elif path == "/tunes":
-            self.reply({"consent": CONSENT, "tunes": {k: t["title"] for k, t in TUNES.items()}})
+            self.reply({"consent": CONSENT, "words": WORDS,
+                        "tunes": {k: t["title"] for k, t in TUNES.items()}})
         elif path.startswith("/tune/") and path[6:] in TUNES:
             self.reply(reference(TUNES[path[6:]]), "audio/wav")
         elif path.startswith("/sheet/") and path[7:] in TUNES:
