@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hum a tune</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #b3261e; }
+  * { box-sizing: border-box; }
+  body { font: 18px/1.45 system-ui, sans-serif; max-width: 32rem; margin: 0 auto;
+         padding: 1.25rem 1rem 3rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 1rem; }
+  h2 { font-size: 1.3rem; margin: 1rem 0 .25rem; }
+  button, input { font: inherit; }
+  button { min-height: 3rem; padding: .5rem 1rem; border: 1px solid var(--line); border-radius: .6rem;
+           background: none; color: inherit; }
+  button:disabled { opacity: .4; }
+  button.main { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .wide { width: 100%; margin-top: .6rem; }
+  .row { display: flex; gap: .6rem; } .row button { flex: 1; }
+  input[type=text] { width: 100%; min-height: 3rem; padding: .5rem .75rem; border-radius: .6rem;
+                     border: 1px solid var(--line); background: none; color: inherit; }
+  #tunes button { display: flex; justify-content: space-between; width: 100%; margin-top: .5rem;
+                  text-align: left; }
+  .check { display: flex; gap: .6rem; align-items: start; margin: 1rem 0; }
+  .check input { width: 1.4rem; height: 1.4rem; flex: none; }
+  #meter { height: .6rem; border-radius: 1rem; background: var(--line); margin: 1rem 0; overflow: hidden; }
+  #level { height: 100%; width: 0; background: var(--accent); }
+  audio { width: 100%; margin-top: .6rem; }
+  #status { min-height: 1.5em; margin-top: 1rem; }
+</style>
+
+<main id="pick">
+  <h1>Hum a tune</h1>
+  <label for="singer">Who is humming?</label>
+  <input type="text" id="singer" maxlength="40" autocomplete="off" placeholder="Name or nickname">
+  <h2>Pick a tune</h2>
+  <div id="tunes"></div>
+</main>
+
+<main id="hum" hidden>
+  <button id="back">Back to tunes</button>
+  <h2 id="title"></h2>
+  <p>Listen first, then hum it once through. Any pitch is fine, and hum rather than sing the words.</p>
+  <button id="listen" class="wide">Play the tune</button>
+  <button id="record" class="main wide">Start humming</button>
+  <div id="meter" hidden><div id="level"></div></div>
+  <div id="review" hidden>
+    <audio id="playback" controls></audio>
+    <label class="check"><input type="checkbox" id="consent"><span id="wording"></span></label>
+    <div class="row"><button id="redo">Hum again</button>
+      <button id="send" class="main" disabled>Send</button></div>
+  </div>
+</main>
+<p id="status" role="status"></p>
+<button id="undo" hidden>Delete that recording</button>
+
+<script>
+const $ = id => document.getElementById(id);
+const player = new Audio();
+let tune, tuneUrl, take, sent, mic, context, chunks = [], counts = {}, titles = {}, timer;
+
+const say = text => $('status').textContent = text;
+const singer = () => $('singer').value.trim();
+
+function drawTunes() {
+  const done = counts[singer().toLowerCase()] || {};
+  $('tunes').replaceChildren(...Object.entries(titles).map(([name, title]) => {
+    const button = document.createElement('button');
+    const label = document.createElement('span'), mark = document.createElement('span');
+    label.textContent = title;
+    mark.textContent = done[name] ? `${done[name]} sent` : '';
+    button.append(label, mark);
+    button.onclick = () => open(name);
+    return button;
+  }));
+}
+
+function count(change) {
+  const mine = counts[sent.singer] ??= {};
+  mine[sent.tune] = (mine[sent.tune] || 0) + change;
+  localStorage.counts = JSON.stringify(counts);
+  drawTunes();
+}
+
+async function open(name) {
+  if (!singer()) { say('Enter a name first.'); $('singer').focus(); return; }
+  localStorage.singer = singer();
+  tune = name;
+  $('title').textContent = titles[name];
+  $('pick').hidden = true; $('hum').hidden = false; $('undo').hidden = true;
+  reset(); say('');
+  scrollTo(0, 0);
+  $('listen').disabled = true;
+  try {
+    // Fetched whole: Safari won't stream media from a home-made certificate.
+    const wav = await (await fetch('/tune/' + name)).blob();
+    if (tune !== name) return;
+    URL.revokeObjectURL(tuneUrl);
+    player.src = tuneUrl = URL.createObjectURL(wav);
+    $('listen').disabled = false;
+  } catch { say('Could not load the tune. Is the Mac still on?'); }
+}
+
+function reset() {
+  take = null;
+  $('review').hidden = true; $('record').hidden = false;
+  $('consent').checked = false; $('send').disabled = true;
+  $('playback').pause();
+}
+
+function stopTune() { player.pause(); player.currentTime = 0; $('listen').textContent = 'Play the tune'; }
+player.onended = stopTune;
+$('listen').onclick = () => {
+  if (!player.paused) return stopTune();
+  $('playback').pause();
+  player.play(); $('listen').textContent = 'Stop the tune';
+};
+
+async function start() {
+  stopTune(); say('');
+  $('record').disabled = true;
+  try {
+    if (!navigator.mediaDevices) throw new Error('This browser blocks the microphone here. Use the https link.');
+    context = new AudioContext();
+    context.resume();
+    // Phone call clean-up would treat a hum as noise, so turn it off.
+    mic = await navigator.mediaDevices.getUserMedia({audio:
+      {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
+      process([input]) { if (input[0]) this.port.postMessage(input[0].slice()); return true; } })`;
+    const module = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
+    await context.audioWorklet.addModule(module);
+    URL.revokeObjectURL(module);
+    const tap = new AudioWorkletNode(context, 'tap', {channelCount: 1, channelCountMode: 'explicit'});
+    chunks = [];
+    tap.port.onmessage = ({data}) => {
+      chunks.push(data);
+      if (chunks.length % 8 == 0)
+        $('level').style.width = Math.min(100, 300 * Math.max(...data.map(Math.abs))) + '%';
+    };
+    context.createMediaStreamSource(mic).connect(tap).connect(context.destination);
+    $('meter').hidden = false; $('listen').disabled = true; $('back').disabled = true;
+    $('record').textContent = 'Stop';
+    say('Recording. Hum now, then press Stop.');
+    timer = setTimeout(stop, 60000);
+  } catch (e) {
+    release();
+    say(e.name === 'NotAllowedError' ? 'Allow the microphone for this page, then try again.' : e.message);
+  }
+  $('record').disabled = false;
+}
+
+function release() {
+  clearTimeout(timer);
+  mic?.getTracks().forEach(t => t.stop());
+  context?.close();
+  mic = context = null;
+}
+
+function stop() {
+  const rate = context.sampleRate;
+  release();
+  $('meter').hidden = true; $('listen').disabled = false; $('back').disabled = false;
+  $('record').textContent = 'Start humming';
+  const length = chunks.reduce((n, c) => n + c.length, 0);
+  let peak = 0;
+  for (const c of chunks) for (const x of c) peak = Math.max(peak, Math.abs(x));
+  if (length < rate || peak < 0.003) return say('That was too short or too quiet. Please try again.');
+  take = wav(chunks, length, rate);
+  URL.revokeObjectURL($('playback').src);
+  $('playback').src = URL.createObjectURL(take);
+  $('record').hidden = true; $('review').hidden = false;
+  say('');
+}
+
+function wav(chunks, length, rate) {
+  const view = new DataView(new ArrayBuffer(44 + 2 * length));
+  const text = (at, s) => [...s].forEach((c, i) => view.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF'); view.setUint32(4, 36 + 2 * length, true); text(8, 'WAVEfmt ');
+  view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, 2 * rate, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, 2 * length, true);
+  let at = 44;
+  for (const c of chunks) for (const x of c) {
+    view.setInt16(at, Math.max(-1, Math.min(1, x)) * 32767, true); at += 2;
+  }
+  return new Blob([view], {type: 'audio/wav'});
+}
+
+$('record').onclick = () => context ? stop() : start();
+$('redo').onclick = () => { reset(); say(''); };
+$('consent').onchange = () => $('send').disabled = !$('consent').checked;
+$('singer').oninput = drawTunes;
+$('back').onclick = () => { stopTune(); reset(); say(''); $('hum').hidden = true; $('pick').hidden = false; };
+
+$('send').onclick = async () => {
+  $('send').disabled = $('redo').disabled = true;
+  say('Sending…');
+  try {
+    const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer()}),
+                              {method: 'POST', body: take});
+    const answer = await reply.json();
+    if (!reply.ok) throw new Error(answer.error);
+    sent = {id: answer.take, tune, singer: singer().toLowerCase()};
+    count(1);
+    $('back').onclick();
+    say(`Sent ${titles[tune]}. Thank you! Pick another?`);
+    $('undo').hidden = false;
+    scrollTo(0, document.body.scrollHeight);
+  } catch (e) {
+    say(e instanceof TypeError ? 'Could not reach the Mac. Your recording is still here, so try again.' : e.message);
+    $('send').disabled = false;
+  }
+  $('redo').disabled = false;
+};
+
+$('undo').onclick = async () => {
+  try {
+    const reply = await fetch('/take/' + sent.id, {method: 'DELETE'});
+    if (!reply.ok) throw new Error();
+    count(-1); $('undo').hidden = true; say('Deleted.');
+  } catch { say('Could not delete it. Try again.'); }
+};
+
+(async () => {
+  try {
+    counts = JSON.parse(localStorage.counts || '{}');
+    $('singer').value = localStorage.singer || '';
+    const info = await (await fetch('/tunes')).json();
+    titles = info.tunes; $('wording').textContent = info.consent;
+    drawTunes();
+  } catch { say('Could not load the tunes. Reload the page.'); }
+})();
+</script>
+</html>

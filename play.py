@@ -8,7 +8,7 @@ import sounddevice as sd
 SR = 44100
 
 
-def _tone(phase):
+def tone(phase):
     return np.sin(phase) + 0.4 * np.sin(2 * phase) + 0.15 * np.sin(3 * phase)
 
 
@@ -17,7 +17,7 @@ def synthesize(score):
     midi = Path(score).with_suffix(".mid")
     if not midi.exists():
         raise FileNotFoundError(f"No MIDI file at {midi}")
-    return 0.5 * pretty_midi.PrettyMIDI(str(midi)).synthesize(fs=SR, wave=_tone)
+    return 0.5 * pretty_midi.PrettyMIDI(str(midi)).synthesize(fs=SR, wave=tone)
 
 
 def play(score):
