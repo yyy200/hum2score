@@ -81,6 +81,15 @@ def test_silence_saves_nothing(tmp_path):
     assert not list(tmp_path.iterdir())
 
 
+def test_every_note_head_has_a_time(tmp_path):
+    """Including notes written as two tied heads, within a bar or across a bar line."""
+    q = [(0, 5, 60), (6, 11, 62), (14, 18, 64)]
+    svg, xml, _ = live.render(q, BPM, out=str(tmp_path / "score"))
+    times = live.head_times(xml, BPM)
+    assert len(times) == Path(svg).read_text().count('class="note"') > len(q)
+    assert times[-1][1] == pytest.approx(18 / 4 * 60 / BPM)
+
+
 @pytest.fixture
 def url(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "ROOT", tmp_path)

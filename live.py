@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 import soundfile as sf
 import soxr
-from music21 import bar, key as m21key, note, stream
+from music21 import bar, converter, key as m21key, note, stream
 from music21.musicxml.m21ToXml import GeneralObjectExporter
 from scipy.signal import butter, sosfilt
 
@@ -104,13 +104,7 @@ class Take:
         (hums / f"{name}.json").write_text(json.dumps(settings))
         _, xml, _ = render(self.q, self.bpm, self.ts, self.key, str(out / name), self.grid)
         return {"svg": to_svg(Path(xml).read_text(), svgViewBox=True), "name": name,
-                "times": self._times(), "first": self.first}
-
-    def _times(self):
-        """Start and end in seconds of each note head on the page, in order."""
-        beat = 60 / self.bpm
-        heads = engrave(self.q, self.bpm, self.ts, self.key, self.grid).flatten().notes
-        return [(float(n.offset * beat), float((n.offset + n.quarterLength) * beat)) for n in heads]
+                "times": head_times(xml, self.bpm), "first": self.first}
 
     def _append(self, audio):
         if not len(audio):
@@ -168,6 +162,14 @@ class Take:
 def count_in(beats):
     """Quarter notes to count in: a bar, or two if the bar is short."""
     return beats if beats >= 4 else 2 * beats
+
+
+def head_times(xml, bpm):
+    """Start and end in seconds of each note head in a MusicXML file, in order.
+
+    Read from the file, because writing it splits some notes into tied ones."""
+    heads = converter.parse(xml).flatten().notes
+    return [(float(n.offset * 60 / bpm), float((n.offset + n.quarterLength) * 60 / bpm)) for n in heads]
 
 
 def sound_of(kind, name):
