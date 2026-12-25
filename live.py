@@ -4,6 +4,7 @@ The page sends the microphone here in small pieces. Each piece extends the pitch
 whole tune so far is cut into notes and engraved again, so earlier notes can still correct
 themselves. Stop runs the same steps as `cli.py record` on the full take and saves it.
 """
+import io
 import json
 import re
 import threading
@@ -22,6 +23,7 @@ from music21.musicxml.m21ToXml import GeneralObjectExporter
 from scipy.signal import butter, sosfilt
 
 from cleanup import cleanup
+from play import SR as PLAY_SR, synthesize
 from record import MAX_LAG, click_track, find_lag
 from score import engrave, is_low, parse_key, render, to_svg
 from transcribe import HOP, SR, cut_notes, even_out, loudness, track
@@ -58,6 +60,7 @@ class Take:
         self.lead = 0.0       # seconds from there to beat 1
         self.done = [np.zeros(0)] * 4  # settled part of the pitch track
         self.q, self.shown = [], None
+        self.first = 0.0      # where beat 1 is in the saved recording, in seconds
         self.look, self.look_after = (None, None), KEY_AFTER  # (key, bass clef?) on the page
 
     def add(self, chunk):
@@ -82,7 +85,9 @@ class Take:
         return self._draw()
 
     def finish(self, hums=ROOT / "hums", out=ROOT / "out"):
-        """Transcribe the whole take in one go and save it. Returns (svg, name), or None."""
+        """Transcribe the whole take in one go and save it.
+
+        Returns what the page needs to show and play it, or None."""
         self._append(self.resampler.resample_chunk(np.zeros(0, "float32"), last=True))
         if self.origin is None and not self._find_beat_one(last=True):
             return None
@@ -98,7 +103,14 @@ class Take:
         settings = {"bpm": self.bpm, "grid": self.grid, "tune": None}
         (hums / f"{name}.json").write_text(json.dumps(settings))
         _, xml, _ = render(self.q, self.bpm, self.ts, self.key, str(out / name), self.grid)
-        return to_svg(Path(xml).read_text(), svgViewBox=True), name
+        return {"svg": to_svg(Path(xml).read_text(), svgViewBox=True), "name": name,
+                "times": self._times(), "first": self.first}
+
+    def _times(self):
+        """Start and end in seconds of each note head on the page, in order."""
+        beat = 60 / self.bpm
+        heads = engrave(self.q, self.bpm, self.ts, self.key, self.grid).flatten().notes
+        return [(float(n.offset * beat), float((n.offset + n.quarterLength) * beat)) for n in heads]
 
     def _append(self, audio):
         if not len(audio):
@@ -128,6 +140,8 @@ class Take:
         for n in notes:
             n.start, n.end = n.start - self.lead, n.end - self.lead
         notes = [n for n in notes if n.end > 0]
+        if self.click is None:  # the first note that cleanup() keeps
+            self.first = min((n.start for n in notes if n.end - n.start >= 0.08 and n.conf >= 0.3), default=0.0)
         return cleanup(notes, self.bpm, self.grid, anchor_first=self.click is None)
 
     def _draw(self):
@@ -154,6 +168,15 @@ class Take:
 def count_in(beats):
     """Quarter notes to count in: a bar, or two if the bar is short."""
     return beats if beats >= 4 else 2 * beats
+
+
+def sound_of(kind, name):
+    """A WAV of the score as written, or of the voice as recorded."""
+    if kind == "voice":
+        return (ROOT / "hums" / f"{name}.wav").read_bytes()
+    wav = io.BytesIO()
+    sf.write(wav, synthesize(ROOT / "out" / f"{name}.mid"), PLAY_SR, format="WAV")
+    return wav.getvalue()
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -185,6 +208,12 @@ class Handler(BaseHTTPRequestHandler):
         file = re.fullmatch(r"/out/(take-\d{8}-\d{6}\.(musicxml|mid|svg))", path)
         if file and (ROOT / "out" / file[1]).exists():
             return self.reply((ROOT / "out" / file[1]).read_bytes(), "application/octet-stream")
+        sound = re.fullmatch(r"/(score|voice)/(take-\d{8}-\d{6})\.wav", path)
+        if sound:
+            try:
+                return self.reply(sound_of(*sound.groups()), "audio/wav")
+            except FileNotFoundError:
+                pass
         self.reply({"error": "Not found"}, status=404)
 
     def do_POST(self):
@@ -214,8 +243,7 @@ class Handler(BaseHTTPRequestHandler):
             return {"svg": svg, "full": len(take.y) > MAX_SECONDS * SR}
         if path == "/stop":
             Handler.take = None
-            svg, name = take.finish() or (None, None)
-            return {"svg": svg, "name": name}
+            return take.finish() or {"svg": None, "name": None}
         raise ValueError("Not found")
 
     def log_message(self, *args):

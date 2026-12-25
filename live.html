@@ -28,8 +28,11 @@
   #sheet { max-width: 1200px; min-height: 60vh; margin: 1.25rem auto; padding: 1rem; background: #fff;
            border: 1px solid var(--line); border-radius: .25rem; }
   #sheet svg { display: block; width: 100%; height: auto; }
-  #sheet .newest { color: var(--accent); fill: var(--accent); }
-  #sheet .newest * { fill: var(--accent); }
+  #sheet .newest, #sheet .newest * { color: var(--accent); fill: var(--accent); }
+  #listen { display: flex; gap: .6rem; margin-top: .5rem; }
+  #listen[hidden] { display: none; }
+  #listen button { min-width: 9.5rem; height: 2.4rem; border: 1px solid var(--line); border-radius: .6rem;
+                   background: none; color: inherit; }
 </style>
 
 <header>
@@ -45,6 +48,8 @@
     <div id="meter" aria-hidden="true"><div id="level"></div></div>
   </form>
   <p id="status" role="status"></p>
+  <div id="listen" hidden><button id="score">Play score</button>
+    <button id="voice">Play recording</button></div>
 </header>
 <main id="sheet" aria-label="Sheet music"></main>
 
@@ -81,6 +86,71 @@ addEventListener('keydown', e => {
   if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $('go').click(); }
 });
 
+const player = new Audio();
+const labels = {score: 'Play score', voice: 'Play recording'};
+let take = null, playing = null;  // the finished take, and which of its two sounds is on
+
+function offer(name, times, first) {
+  take = {name, times, first, heads: [...$('sheet').querySelectorAll('g.note')], urls: {}};
+  $('listen').hidden = false;
+}
+
+function forget() {
+  silence();
+  for (const url of Object.values(take?.urls || {})) URL.revokeObjectURL(url);
+  take = null;
+  $('listen').hidden = true;
+}
+
+function silence() {
+  player.pause();
+  playing = null;
+  for (const kind in labels) $(kind).textContent = labels[kind];
+  $('sheet').querySelectorAll('.newest').forEach(n => n.classList.remove('newest'));
+}
+player.onended = silence;
+
+async function play(kind) {
+  const again = playing === kind;
+  silence();
+  if (again) return;
+  const mine = take;
+  playing = kind;
+  $(kind).textContent = 'Stop playing';
+  try {
+    if (!mine.urls[kind]) {
+      const r = await fetch(`/${kind}/${mine.name}.wav`);
+      if (!r.ok) throw new Error('That sound could not be loaded.');
+      mine.urls[kind] = URL.createObjectURL(await r.blob());
+    }
+    if (take !== mine || playing !== kind) return;
+    player.src = mine.urls[kind];
+    await player.play();
+    follow(mine, kind);
+  } catch (e) {
+    if (e.name === 'AbortError' || take !== mine) return;  // stopped before it began
+    silence(); say(e.message);
+  }
+}
+for (const kind in labels) $(kind).onclick = () => play(kind);
+
+/** Light up the note that is sounding. */
+function follow(mine, kind) {
+  let lit = -1;
+  (function frame() {
+    if (take !== mine || playing !== kind) return;
+    const t = player.currentTime - (kind === 'voice' ? mine.first : 0);
+    const now = mine.times.findIndex(([a, b]) => a <= t && t < b);
+    if (now !== lit) {
+      mine.heads[lit]?.classList.remove('newest');
+      mine.heads[now]?.classList.add('newest');
+      mine.heads[now]?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      lit = now;
+    }
+    requestAnimationFrame(frame);
+  })();
+}
+
 async function post(path, body) {
   const r = await fetch(path, {method: 'POST', body});
   const answer = await r.json();
@@ -99,6 +169,7 @@ function show(svg, singing) {
 
 async function start() {
   $('go').disabled = true;
+  forget();
   const me = run = {queue: [], sent: Promise.resolve()};
   try {
     me.context = new AudioContext({latencyHint: 'interactive'});
@@ -224,8 +295,8 @@ async function stop() {
   await me.sent;
   if (run !== me) return;
   try {
-    const {svg, name} = await post(`/stop?id=${me.id}`);
-    if (svg) show(svg, false);
+    const {svg, name, times, first} = await post(`/stop?id=${me.id}`);
+    if (svg) { show(svg, false); offer(name, times, first); }
     if (name) say(`Saved as ${name}.`, ...[['musicxml', 'MusicXML'], ['mid', 'MIDI'], ['svg', 'SVG']].map(
       ([ext, label]) => Object.assign(document.createElement('a'),
         {href: `/out/${name}.${ext}`, download: `${name}.${ext}`, textContent: label})));

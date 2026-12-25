@@ -1,6 +1,8 @@
 """Stream sound into a live take in small pieces, as the page does."""
+import io
 import json
 import threading
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -62,7 +64,10 @@ def test_lines_up_with_the_click(leak, rate, tmp_path):
     stream(take, librosa.resample(mic, orig_sr=SR, target_sr=rate))
     assert names(take) == expected(MELODIES["twinkle"])
 
-    svg, name = take.finish(tmp_path / "hums", tmp_path / "out")
+    done = take.finish(tmp_path / "hums", tmp_path / "out")
+    svg, name = done["svg"], done["name"]
+    assert len(done["times"]) == svg.count('class="note"')
+    assert [round(a / 60 * BPM) for a, _ in done["times"]] == [0, 1, 2, 3, 4, 5, 6]
     assert "<svg" in svg and names(take) == expected(MELODIES["twinkle"])
     assert [start / 2 for start, _, _ in take.q] == [0, 1, 2, 3, 4, 5, 6]
     assert sf.info(tmp_path / "hums" / f"{name}.wav").samplerate == SR
@@ -77,7 +82,10 @@ def test_silence_saves_nothing(tmp_path):
 
 
 @pytest.fixture
-def url():
+def url(tmp_path, monkeypatch):
+    monkeypatch.setattr(live, "ROOT", tmp_path)
+    (tmp_path / "live.html").write_bytes((Path(live.__file__).parent / "live.html").read_bytes())
+    monkeypatch.setattr(live.Take.finish, "__defaults__", (tmp_path / "hums", tmp_path / "out"))
     server = live.ThreadingHTTPServer(("127.0.0.1", 0), live.Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_port}"
@@ -93,6 +101,13 @@ def test_page_and_server(url):
     take = post(f"{url}/start", json.dumps({"rate": SR, "bpm": BPM}).encode())["id"]
     voice = hum(MELODIES["octave_leap"]).astype("<f4")
     assert "<svg" in post(f"{url}/sound?id={take}", voice.tobytes())["svg"]
+    done = post(f"{url}/stop?id={take}", b"")
+    score, sr = sf.read(io.BytesIO(urlopen(f"{url}/score/{done['name']}.wav").read()))
+    assert abs(score).max() > 0.1 and len(score) / sr >= done["times"][-1][1] - 0.1
+    voiced, sr = sf.read(io.BytesIO(urlopen(f"{url}/voice/{done['name']}.wav").read()))
+    assert 0 <= done["first"] < 0.2 and len(voiced) / sr == pytest.approx(len(voice) / SR, abs=0.1)
+    with pytest.raises(HTTPError):
+        urlopen(f"{url}/score/take-20000101-000000.wav")
     for path, headers in [("start", {"Origin": "https://example.com"}), ("sound?id=999", {})]:
         with pytest.raises(HTTPError):
             post(f"{url}/{path}", b"{}", **headers)
