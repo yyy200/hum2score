@@ -5,3 +5,6 @@ out/
 hums/
 *.wav
 .cert/
+web/public/
+web/.wrangler/
+web/.url

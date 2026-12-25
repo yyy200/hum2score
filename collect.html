@@ -71,6 +71,7 @@
 const $ = id => document.getElementById(id);
 const player = new Audio();
 const GO = {hum: 'Hum the tune', da: 'Sing “da da da”', words: 'Sing the words', piano: 'Play the tune'};
+let headers = {};  // the invite, when the page is online
 let tune, tuneUrl, take, style, sent, mic, context, chunks = [], counts = {}, titles = {}, timer;
 
 const say = text => $('status').textContent = text;
@@ -114,7 +115,7 @@ async function open(name) {
     URL.revokeObjectURL(tuneUrl);
     player.src = tuneUrl = URL.createObjectURL(wav);
     $('listen').disabled = false;
-  } catch { say('Could not load the tune. Is the Mac still on?'); }
+  } catch { say('Could not load the tune. Check your connection and try again.'); }
 }
 
 function reset() {
@@ -136,7 +137,7 @@ async function start() {
   stopTune(); say('');
   $('record').disabled = true;
   try {
-    if (!navigator.mediaDevices) throw new Error('This browser blocks the microphone here. Use the https link.');
+    if (!navigator.mediaDevices) throw new Error('This app blocks the microphone. Open the link in Safari or Chrome instead.');
     context = new AudioContext();
     context.resume();
     // Phone call clean-up can treat singing as noise, so turn it off.
@@ -227,7 +228,7 @@ $('send').onclick = async () => {
   say('Sending…');
   try {
     const reply = await fetch('/take?' + new URLSearchParams({tune, singer: singer(), style}),
-                              {method: 'POST', body: take});
+                              {method: 'POST', body: take, headers});
     const answer = await reply.json();
     if (!reply.ok) throw new Error(answer.error);
     sent = {id: answer.take, tune, singer: singer().toLowerCase()};
@@ -237,7 +238,7 @@ $('send').onclick = async () => {
     $('undo').hidden = false;
     scrollTo(0, document.body.scrollHeight);
   } catch (e) {
-    say(e instanceof TypeError ? 'Could not reach the Mac. Your recording is still here, so try again.' : e.message);
+    say(e instanceof TypeError ? 'Could not send it. Your recording is still here, so try again.' : e.message);
     $('send').disabled = false;
   }
   $('redo').disabled = false;
@@ -245,17 +246,29 @@ $('send').onclick = async () => {
 
 $('undo').onclick = async () => {
   try {
-    const reply = await fetch('/take/' + sent.id, {method: 'DELETE'});
+    const reply = await fetch('/take/' + sent.id, {method: 'DELETE', headers});
     if (!reply.ok) throw new Error();
     count(-1); $('undo').hidden = true; say('Deleted.');
   } catch { say('Could not delete it. Try again.'); }
 };
+
+onhashchange = () => location.reload();  // a different invite link in the same tab
 
 (async () => {
   try {
     counts = JSON.parse(localStorage.counts || '{}');
     $('singer').value = localStorage.singer || '';
     const info = await (await fetch('/tunes')).json();
+    if (info.invite) {
+      const code = location.hash.slice(1) || localStorage.invite || '';
+      headers = {'X-Invite': code};
+      const reply = await fetch('/invite', {headers});
+      if (!reply.ok) {
+        $('pick').hidden = true;
+        return say((await reply.json()).error);
+      }
+      localStorage.invite = code;
+    }
     titles = info.tunes; $('wording').textContent = info.consent;
     drawTunes();
   } catch { say('Could not load the tunes. Reload the page.'); }

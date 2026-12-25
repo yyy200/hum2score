@@ -68,8 +68,8 @@ def sheet(name):
                   footer="none", svgViewBox=True)
 
 
-def save(wav, tune, singer, style="hum"):
-    """Check a take and store it with its label. Returns its id."""
+def save(wav, tune, singer, style="hum", take=None, sent=None, consent=CONSENT):
+    """Check a take and store it with its label. Returns its id. web.py passes the last three."""
     singer = " ".join(singer.split())[:40]
     if tune not in TUNES or not singer or style not in STYLES:
         raise ValueError("Pick a tune and enter a name.")
@@ -79,14 +79,21 @@ def save(wav, tune, singer, style="hum"):
         raise ValueError("That isn't a WAV recording.")
     if len(audio) < sr or np.abs(audio).max() < 0.003:
         raise ValueError("That was too short or too quiet. Please try again.")
-    now = datetime.now()
-    take = f"phone-{now:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
+    sent = sent or datetime.now()
+    take = take or f"phone-{sent:%Y%m%d-%H%M%S}-{secrets.token_hex(4)}"
     label = {"bpm": TUNES[tune]["bpm"], "grid": 4, "tune": tune, "singer": singer, "style": style,
-             "consent": CONSENT, "sent": now.isoformat(timespec="seconds")}
+             "consent": consent, "sent": sent.isoformat(timespec="seconds")}
     HUMS.mkdir(exist_ok=True)
     (HUMS / f"{take}.wav").write_bytes(wav)
     (HUMS / f"{take}.json").write_text(json.dumps(label, ensure_ascii=False))
     return take
+
+
+def delete(take):
+    if not re.fullmatch(r"(phone|web)-\d{8}-\d{6}-[0-9a-f]{8}", take):
+        raise ValueError("Not found")
+    for ext in ("wav", "json"):
+        (HUMS / f"{take}.{ext}").unlink(missing_ok=True)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -136,10 +143,10 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         """Only the phone that sent a take knows its id."""
         take = self.path.removeprefix("/take/")
-        if not re.fullmatch(r"phone-\d{8}-\d{6}-[0-9a-f]{8}", take):
-            return self.reply({"error": "Not found"}, status=404)
-        for ext in ("wav", "json"):
-            (HUMS / f"{take}.{ext}").unlink(missing_ok=True)
+        try:
+            delete(take)
+        except ValueError as e:
+            return self.reply({"error": str(e)}, status=404)
         print(f"deleted hums/{take}.wav")
         self.reply({})
 
