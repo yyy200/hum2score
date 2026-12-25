@@ -1,4 +1,5 @@
 import json
+import re
 import threading
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -41,6 +42,15 @@ def test_bad_takes_are_refused(url, tmp_path, query, data):
     with pytest.raises(HTTPError):
         send(url, data, query)
     assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("name", collect.TUNES)
+def test_sheet_shows_every_note(name):
+    svg = collect.sheet(name)
+    letters = re.findall(r">([A-G])</tspan>", svg)
+    assert letters == [n[0] for n in collect.TUNES[name]["notes"].split()]
+    assert svg.count("\u266d") == collect.TUNES[name]["notes"].count("b")
+    assert 'class="tie' not in svg  # a tie would mean the bar lines are in the wrong place
 
 
 @pytest.mark.parametrize("name", collect.TUNES)

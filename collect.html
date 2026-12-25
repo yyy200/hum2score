@@ -28,6 +28,8 @@
   .check input { width: 1.4rem; height: 1.4rem; flex: none; }
   #meter { height: .6rem; border-radius: 1rem; background: var(--line); margin: 1rem 0; overflow: hidden; }
   #level { height: 100%; width: 0; background: var(--accent); }
+  #sheet { width: 100%; background: #fff; border-radius: .6rem; padding: .5rem; }
+  #sheet[hidden] { display: none; }
   audio { width: 100%; margin-top: .6rem; }
   #status { min-height: 1.5em; margin-top: 1rem; }
 </style>
@@ -52,6 +54,7 @@
     <label><input type="radio" name="style" value="words"> Sing the words</label>
     <label><input type="radio" name="style" value="piano"> Play it on a piano: one note at a time, near the middle</label>
   </fieldset>
+  <img id="sheet" alt="Sheet music with letter names" hidden>
   <button id="record" class="main wide">Start</button>
   <div id="meter" hidden><div id="level"></div></div>
   <div id="review" hidden>
@@ -98,6 +101,8 @@ async function open(name) {
   localStorage.singer = singer();
   tune = name;
   $('title').textContent = titles[name];
+  $('sheet').src = '/sheet/' + name;
+  showSheet();
   $('pick').hidden = true; $('hum').hidden = false; $('undo').hidden = true;
   reset(); say('');
   scrollTo(0, 0);
@@ -155,6 +160,7 @@ async function start() {
     $('meter').hidden = false; $('listen').disabled = true; $('back').disabled = true;
     document.querySelector('fieldset').disabled = true;
     style = document.querySelector('[name=style]:checked').value;
+    if (style === 'piano') $('sheet').scrollIntoView();
     // Some phones record very quietly for the first 3.4 seconds, so nothing is kept until 4.
     for (let n = 4; n; n--) { say(`Get ready… ${n}`); await new Promise(r => setTimeout(r, 1000)); }
     if (!context) return;
@@ -208,6 +214,8 @@ function wav(chunks, length, rate) {
   return new Blob([view], {type: 'audio/wav'});
 }
 
+const showSheet = () => $('sheet').hidden = !$('hum').querySelector('[value=piano]').checked;
+for (const choice of document.querySelectorAll('[name=style]')) choice.onchange = showSheet;
 $('record').onclick = () => context ? stop() : start();
 $('redo').onclick = () => { reset(); say(''); };
 $('consent').onchange = () => $('send').disabled = !$('consent').checked;

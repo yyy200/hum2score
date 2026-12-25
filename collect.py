@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import sys
 from datetime import datetime
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
@@ -19,8 +20,10 @@ from urllib.parse import parse_qs, urlparse
 import numpy as np
 import pretty_midi
 import soundfile as sf
+from music21.musicxml.m21ToXml import GeneralObjectExporter
 
 from play import tone
+from score import engrave, to_svg
 
 ROOT = Path(__file__).parent
 HUMS = ROOT / "hums"
@@ -44,6 +47,25 @@ def reference(tune):
     wav = io.BytesIO()
     sf.write(wav, 0.5 * pm.synthesize(fs=22050, wave=tone), 22050, format="WAV")
     return wav.getvalue()
+
+
+@lru_cache
+def sheet(name):
+    """The tune as sheet music for a phone screen, with letter names under the notes."""
+    tune, grid = TUNES[name], 4
+    # A pickup goes at the end of the first bar, after a rest.
+    pos = grid * (int(tune["ts"][0]) - tune["pickup"]) if "pickup" in tune else 0
+    q = []
+    for note, beats in zip(tune["notes"].split(), tune["beats"].split()):
+        end = pos + round(float(beats) * grid)
+        q.append((pos, end, pretty_midi.note_name_to_number(note)))
+        pos = end
+    score = engrave(q, tune["bpm"], tune["ts"], tune["key"], grid, low=False)
+    for note in score.recurse().notes:
+        note.lyric = note.pitch.name.replace("-", "\u266d")
+    xml = GeneralObjectExporter(score).parse().decode()
+    return to_svg(xml, pageWidth=850, lyricSize=5.5, pageMarginLeft=20, pageMarginRight=20, header="none",
+                  footer="none", svgViewBox=True)
 
 
 def save(wav, tune, singer, style="hum"):
@@ -93,6 +115,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply({"consent": CONSENT, "tunes": {k: t["title"] for k, t in TUNES.items()}})
         elif path.startswith("/tune/") and path[6:] in TUNES:
             self.reply(reference(TUNES[path[6:]]), "audio/wav")
+        elif path.startswith("/sheet/") and path[7:] in TUNES:
+            self.reply(sheet(path[7:]).encode(), "image/svg+xml")
         else:
             self.reply({"error": "Not found"}, status=404)
 
