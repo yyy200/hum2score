@@ -24,7 +24,7 @@ from scipy.signal import butter, sosfilt
 from cleanup import cleanup
 from record import MAX_LAG, click_track, find_lag
 from score import engrave, is_low, parse_key, render, to_svg
-from transcribe import HOP, SR, cut_notes, track
+from transcribe import HOP, SR, cut_notes, even_out, loudness, track
 
 ROOT = Path(__file__).parent
 PORT = 8765
@@ -74,7 +74,8 @@ class Take:
         curves = [np.concatenate(pair) for pair in zip(self.done, new)]
         keep = max(settled, len(curves[0]) - TAIL)
         self.done = [curve[:keep] for curve in curves]
-        self.q = self._notes(curves)
+        # Pitch ignores volume, but a microphone that switches volume would hide the quieter notes.
+        self.q = self._notes([*curves[:3], loudness(even_out(self.y)[self.origin:])])
         if not self.q or self.q == self.shown:
             return None
         self.shown = self.q
@@ -88,7 +89,7 @@ class Take:
         y = self.y[self.origin:]
         if len(y) < SR // 2:
             return None
-        self.q = self._notes(track(y))
+        self.q = self._notes(track(even_out(self.y)[self.origin:]))
         if not self.q:
             return None
         name = f"take-{datetime.now():%Y%m%d-%H%M%S}"

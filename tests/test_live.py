@@ -36,6 +36,19 @@ def test_notes_appear_while_singing():
     assert names(take) == expected(MELODIES["ode_to_joy"])
 
 
+def test_microphone_that_starts_quiet(tmp_path):
+    """Some switch volume a few seconds in, with a moment of digital silence."""
+    audio = np.r_[hum(MELODIES["ode_to_joy"]), np.zeros(SR // 2)]
+    switch = int(3.05 * SR)
+    audio[:switch] *= 0.05
+    audio[switch - SR // 20:switch] = 0
+    take = live.Take(SR, BPM)
+    stream(take, audio)
+    assert names(take) == expected(MELODIES["ode_to_joy"])
+    take.finish(tmp_path / "hums", tmp_path / "out")
+    assert names(take) == expected(MELODIES["ode_to_joy"])
+
+
 @pytest.mark.parametrize("rate", [22050, 48000])
 @pytest.mark.parametrize("leak", [0.3, 0.01, 0])  # speakers, quiet speakers, headphones
 def test_lines_up_with_the_click(leak, rate, tmp_path):

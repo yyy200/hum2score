@@ -35,10 +35,10 @@ def transcribe(wav, engine="pyin"):
 
 
 def _pyin(wav):
-    return cut_notes(*track(_even_out(librosa.load(wav, sr=SR)[0])))
+    return cut_notes(*track(even_out(librosa.load(wav, sr=SR)[0])))
 
 
-def _even_out(y):
+def even_out(y):
     """Undo a sudden volume change, which some phones make when they switch microphone mode.
 
     The switch shows as a moment of pure digital silence with a much quieter side.
@@ -60,8 +60,11 @@ def _even_out(y):
 def track(y):
     """Pitch (MIDI, nan if unvoiced), voiced, clarity and loudness for each frame of `y`."""
     f0, voiced, clarity = librosa.pyin(y, fmin=FMIN, fmax=FMAX, sr=SR, hop_length=HOP)
-    loud = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP)[0]
-    return librosa.hz_to_midi(f0), voiced, clarity, loud
+    return librosa.hz_to_midi(f0), voiced, clarity, loudness(y)
+
+
+def loudness(y):
+    return librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP)[0]
 
 
 def cut_notes(midi, voiced, clarity, loud):
