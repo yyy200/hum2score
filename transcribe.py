@@ -2,13 +2,16 @@
 import subprocess
 import tempfile
 from dataclasses import dataclass
+from functools import lru_cache
+from heapq import heappop, heappush
+from math import inf
 from pathlib import Path
 
 import librosa
 import numpy as np
 import pretty_midi
 
-FMIN, FMAX, HOP = 65, 1000, 256
+SR, FMIN, FMAX, HOP = 22050, 65, 1000, 256
 # pyin tuning. A frame is 11.6 ms.
 MIN_FRAMES = 13   # shortest piece when cutting a sung line into notes
 EDGE_FRAMES = 17  # shortest scoop or fall that counts as its own note
@@ -32,11 +35,18 @@ def transcribe(wav, engine="pyin"):
 
 
 def _pyin(wav):
-    """Cut where the voice re-articulates or changes pitch, then give each piece one pitch."""
-    y, sr = librosa.load(wav, sr=22050)
-    f0, voiced, clarity = librosa.pyin(y, fmin=FMIN, fmax=FMAX, sr=sr, hop_length=HOP)
-    midi = librosa.hz_to_midi(f0)
+    return cut_notes(*track(librosa.load(wav, sr=SR)[0]))
+
+
+def track(y):
+    """Pitch (MIDI, nan if unvoiced), voiced, clarity and loudness for each frame of `y`."""
+    f0, voiced, clarity = librosa.pyin(y, fmin=FMIN, fmax=FMAX, sr=SR, hop_length=HOP)
     loud = librosa.feature.rms(y=y, frame_length=1024, hop_length=HOP)[0]
+    return librosa.hz_to_midi(f0), voiced, clarity, loud
+
+
+def cut_notes(midi, voiced, clarity, loud):
+    """Cut where the voice re-articulates or changes pitch, then give each piece one pitch."""
     cuts = sorted(_dips(clarity, 0.5) + _dips(loud, 0.2 * np.percentile(loud, 90)))
 
     pieces = []  # (first frame, end frame, pitch, continues the previous piece)
@@ -61,7 +71,7 @@ def _pyin(wav):
             notes[-1][1] = b
         else:
             notes.append([a, b, pitch])
-    return [Note(float(a * HOP / sr), float(b * HOP / sr), int(p), float(clarity[a:b].mean()))
+    return [Note(float(a * HOP / SR), float(b * HOP / SR), int(p), float(clarity[a:b].mean()))
             for a, b, p in notes]
 
 
@@ -91,18 +101,28 @@ def _dips(curve, floor):
 
 
 def _flat_parts(midi):
+    return _flat_parts_of(tuple(midi.tolist()))
+
+
+@lru_cache(4096)  # the live page asks about the same finished notes again and again
+def _flat_parts_of(midi):
     """Split a pitch curve into flat parts: least distance to each median, plus a cost per split."""
     n = len(midi)
     if n < 2 * MIN_FRAMES:
         return [(0, n)]
-    cost, prev = np.full(n + 1, np.inf), [0] * (n + 1)
+    curve = np.array(midi)
+    cost, prev = [inf] * (n + 1), [0] * (n + 1)
     cost[0] = 0
     for j in range(MIN_FRAMES, n + 1):
-        for i in [0, *range(MIN_FRAMES, j - MIN_FRAMES + 1)]:
-            part = midi[i:j]
-            c = cost[i] + np.abs(part - np.median(part)).sum() + SPLIT_COST
-            if c < cost[j]:
-                cost[j], prev[j] = c, i
+        spreads = list(_spreads(midi[j - 1::-1]))[::-1]
+        starts = [0, *range(MIN_FRAMES, j - MIN_FRAMES + 1)]
+        good_enough = min(cost[i] + spreads[i] for i in starts) + 1e-6
+        for i in starts:
+            if cost[i] + spreads[i] <= good_enough:  # ties are common, so settle them exactly
+                part = curve[i:j]
+                c = cost[i] + np.abs(part - np.median(part)).sum() + SPLIT_COST
+                if c < cost[j]:
+                    cost[j], prev[j] = c, i
     parts, j = [], n
     while j:
         parts.append((prev[j], j))
@@ -114,6 +134,27 @@ def _flat_parts(midi):
     if len(parts) > 1 and parts[0][1] < EDGE_FRAMES:
         parts[:2] = [(0, parts[1][1])]
     return parts
+
+
+def _spreads(values):
+    """Total distance to the median of the first 1, 2, 3 ... values."""
+    low, high, below, above = [], [], 0.0, 0.0  # heaps of the smaller and larger half, and their sums
+    for x in values:
+        if low and x > -low[0]:
+            heappush(high, x)
+            above += x
+        else:
+            heappush(low, -x)
+            below += x
+        if len(low) > len(high) + 1:
+            x = -heappop(low)
+            heappush(high, x)
+            below, above = below - x, above + x
+        elif len(high) > len(low):
+            x = heappop(high)
+            heappush(low, -x)
+            below, above = below + x, above - x
+        yield above - below - (low[0] if len(low) > len(high) else 0)
 
 
 def _snap(pitches, weights):

@@ -29,7 +29,7 @@ def find_lag(audio, clicks):
     band = butter(4, [CLICK_HZ - 400, CLICK_HZ + 400], "band", fs=SR, output="sos")
     match = np.abs(correlate(sosfiltfilt(band, audio), clicks, method="fft"))
     match = match[len(clicks) - 1:][:int(MAX_LAG * SR)]  # lags 0 .. MAX_LAG
-    if match.max() < 20 * np.median(match):
+    if match.max() <= 20 * np.median(match):  # "<=" so digital silence counts as not heard
         return None
     return match.argmax() / SR
 

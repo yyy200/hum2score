@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sing to sheet music</title>
+<style>
+  :root { color-scheme: light dark; --line: #8886; --accent: #b3261e; }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.45 system-ui, sans-serif; margin: 0; }
+  header { position: sticky; top: 0; z-index: 1; background: Canvas; border-bottom: 1px solid var(--line);
+           padding: .75rem 1.25rem; }
+  form { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; }
+  label { display: flex; gap: .4rem; align-items: center; }
+  button, input, select { font: inherit; }
+  input[type=number], select { height: 2.4rem; padding: 0 .5rem; border: 1px solid var(--line);
+                               border-radius: .5rem; background: Canvas; color: inherit; }
+  input[type=number] { width: 4.5rem; }
+  #go { min-width: 9rem; height: 2.75rem; border: 0; border-radius: .6rem; background: var(--accent);
+        color: #fff; font-weight: 600; }
+  #go:disabled { opacity: .5; }
+  #beats { display: flex; gap: .4rem; }
+  #beats i { width: .9rem; height: .9rem; border-radius: 50%; background: var(--line); }
+  #beats i.on { background: var(--accent); }
+  #meter { width: 6rem; height: .5rem; border-radius: 1rem; background: var(--line); overflow: hidden; }
+  #level { height: 100%; width: 0; background: var(--accent); }
+  #status { margin: .5rem 0 0; min-height: 1.5em; }
+  #status a { margin-left: .75rem; }
+  #sheet { max-width: 1200px; min-height: 60vh; margin: 1.25rem auto; padding: 1rem; background: #fff;
+           border: 1px solid var(--line); border-radius: .25rem; }
+  #sheet svg { display: block; width: 100%; height: auto; }
+  #sheet .newest { color: var(--accent); fill: var(--accent); }
+  #sheet .newest * { fill: var(--accent); }
+</style>
+
+<header>
+  <form id="settings">
+    <button id="go">Start</button>
+    <label>Speed <input type="number" id="bpm" min="30" max="240" value="90" required> bpm</label>
+    <label>Time <select id="ts"><option>4/4<option>3/4<option>2/4<option>6/8</select></label>
+    <label>Key <select id="key"><option value="">Detect</select></label>
+    <label>Shortest note <select id="grid"><option value="4">sixteenth<option value="2">eighth
+      <option value="1">quarter</select></label>
+    <label><input type="checkbox" id="click" checked> Click</label>
+    <div id="beats" aria-hidden="true"></div>
+    <div id="meter" aria-hidden="true"><div id="level"></div></div>
+  </form>
+  <p id="status" role="status"></p>
+</header>
+<main id="sheet" aria-label="Sheet music"></main>
+
+<script>
+const $ = id => document.getElementById(id);
+const fields = ['bpm', 'ts', 'key', 'grid', 'click'];
+const RATE_LIMIT = 100;  // ms between pieces of sound
+let run = null;          // the take in progress
+
+for (const mode of ['', 'm'])
+  for (const k of mode ? ['A', 'E', 'B', 'F#', 'C#', 'D', 'G', 'C', 'F', 'Bb', 'Eb']
+                       : ['C', 'G', 'D', 'A', 'E', 'B', 'F', 'Bb', 'Eb', 'Ab', 'Db'])
+    $('key').add(new Option(k.replace('b', '♭').replace('#', '♯') + (mode ? ' minor' : ' major'), k + mode));
+
+const say = (...parts) => $('status').replaceChildren(...parts);
+const hint = () => say($('click').checked
+  ? 'You get a count-in, then sing with the click. Headphones work best.'
+  : 'No click: your first note is beat 1. Keep to the speed you set.');
+
+const saved = JSON.parse(localStorage.live || '{}');
+for (const f of fields) if (f in saved) $(f)[f === 'click' ? 'checked' : 'value'] = saved[f];
+$('settings').onchange = () => {
+  localStorage.live = JSON.stringify(Object.fromEntries(
+    fields.map(f => [f, f === 'click' ? $(f).checked : $(f).value])));
+  if (!run) { drawBeats(); hint(); }
+};
+const quarters = () => { const [n, d] = $('ts').value.split('/'); return 4 * n / d; };
+const drawBeats = () => $('beats').replaceChildren(
+  ...Array.from({length: quarters()}, () => document.createElement('i')));
+drawBeats(); hint();
+
+$('settings').onsubmit = e => { e.preventDefault(); run ? stop() : start(); };
+addEventListener('keydown', e => {
+  if (e.code === 'Space' && !/INPUT|SELECT|BUTTON/.test(e.target.tagName)) { e.preventDefault(); $('go').click(); }
+});
+
+async function post(path, body) {
+  const r = await fetch(path, {method: 'POST', body});
+  const answer = await r.json();
+  if (!r.ok) throw new Error(answer.error);
+  return answer;
+}
+
+function show(svg, singing) {
+  const sheet = $('sheet');
+  sheet.innerHTML = svg;
+  if (!singing) return;
+  const last = [...sheet.querySelectorAll('g.note')].at(-1);
+  last?.classList.add('newest');
+  last?.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+}
+
+async function start() {
+  $('go').disabled = true;
+  const me = run = {queue: [], sent: Promise.resolve()};
+  try {
+    me.context = new AudioContext({latencyHint: 'interactive'});
+    me.context.resume();
+    // Phone call clean-up would treat singing as noise, so turn it off.
+    me.mic = await navigator.mediaDevices.getUserMedia({audio:
+      {echoCancellation: false, noiseSuppression: false, autoGainControl: false}});
+    const code = `registerProcessor('tap', class extends AudioWorkletProcessor {
+      buffer = new Float32Array(1024); n = 0;
+      process([input]) {
+        if (!input[0]) return true;
+        this.buffer.set(input[0], this.n); this.n += input[0].length;
+        if (this.n === 1024) {
+          this.port.postMessage({end: currentFrame + input[0].length, data: this.buffer.slice()});
+          this.n = 0;
+        }
+        return true;
+      } })`;
+    const module = URL.createObjectURL(new Blob([code], {type: 'text/javascript'}));
+    await me.context.audioWorklet.addModule(module);
+    URL.revokeObjectURL(module);
+    const tap = new AudioWorkletNode(me.context, 'tap', {channelCount: 1, channelCountMode: 'explicit'});
+    let firstFrame;
+    const ready = new Promise(resolve => tap.port.onmessage = ({data: {end, data}}) => {
+      firstFrame ??= end - data.length;
+      me.queue.push(data);
+      $('level').style.width = Math.min(100, 300 * Math.max(...data.map(Math.abs))) + '%';
+      resolve();
+    });
+    me.context.createMediaStreamSource(me.mic).connect(tap).connect(me.context.destination);
+    await ready;
+
+    const rate = me.context.sampleRate, beat = 60 / $('bpm').value, beats = quarters();
+    const t0 = me.context.currentTime + 0.3;
+    if ($('click').checked) playClicks(me.context, t0, beat, beats);
+    const {id} = await post('/start', JSON.stringify({
+      rate, bpm: +$('bpm').value, ts: $('ts').value, key: $('key').value, grid: +$('grid').value,
+      click: $('click').checked ? t0 - firstFrame / rate : null,
+      latency: (me.context.outputLatency || 0) + me.context.baseLatency}));
+    me.id = id;
+    for (const f of fields) $(f).disabled = true;
+    $('sheet').replaceChildren();
+    $('go').textContent = 'Stop';
+    pulse(me, t0, beat, beats);
+    me.sent = pump(me);
+  } catch (e) {
+    fail(me, e.name === 'NotAllowedError' ? 'Allow the microphone for this page, then try again.' : e.message);
+  }
+  $('go').disabled = false;
+}
+
+function playClicks(context, t0, beat, beats) {
+  // One bar on repeat. It has to match click_track() in record.py, which looks for it in the mic.
+  const rate = context.sampleRate, bar = context.createBuffer(1, Math.round(beats * beat * rate), rate);
+  const samples = bar.getChannelData(0), n = Math.floor(0.03 * rate);
+  for (let b = 0; b < beats; b++)
+    for (let i = 0; i < n; i++)
+      samples[Math.floor(b * beat * rate) + i] = (b ? 0.35 : 0.8) * Math.sin(2 * Math.PI * 4000 * i / rate)
+        * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1)));
+  const source = new AudioBufferSourceNode(context, {buffer: bar, loop: true});
+  source.connect(context.destination);
+  source.start(t0);
+}
+
+function pulse(me, t0, beat, beats) {
+  const countIn = $('click').checked ? (beats >= 4 ? beats : 2 * beats) : 0;
+  let shown;
+  (function frame() {
+    if (run !== me || me.stopping) return $('beats').querySelector('.on')?.classList.remove('on');
+    const n = Math.floor((me.context.currentTime - t0) / beat);
+    if (n !== shown && n >= 0) {
+      shown = n;
+      [...$('beats').children].forEach((dot, i) => dot.classList.toggle('on', i === n % beats));
+      if (n < countIn) say(`Sing in ${countIn - n}`);
+      else if (n === countIn || !n) say('Sing. Press Stop when you are done.');
+    }
+    requestAnimationFrame(frame);
+  })();
+}
+
+/** Send what the mic has heard, one request at a time, until the take stops. */
+async function pump(me) {
+  while (run === me) {
+    const began = performance.now();
+    const chunks = me.queue.splice(0);
+    if (chunks.length) {
+      try {
+        const {svg, full} = await post(`/sound?id=${me.id}`, new Blob(chunks));
+        if (svg && !me.stopping) show(svg, true);
+        if (full && !me.stopping) setTimeout(stop);
+      } catch (e) { return fail(me, e.message); }
+    }
+    if (me.stopping && !me.queue.length) return;
+    await new Promise(r => setTimeout(r, Math.max(0, RATE_LIMIT - (performance.now() - began))));
+  }
+}
+
+function release(me) {
+  me.mic?.getTracks().forEach(t => t.stop());
+  if (me.context?.state !== 'closed') me.context?.close();
+  $('level').style.width = 0;
+}
+
+function finished() {
+  run = null;
+  $('go').textContent = 'Start'; $('go').disabled = false;
+  for (const f of fields) $(f).disabled = false;
+}
+
+function fail(me, message) {
+  if (run !== me) return;
+  release(me); finished();
+  say(message === 'Failed to fetch' ? 'Lost the connection. Is live.py still running?' : message);
+}
+
+async function stop() {
+  const me = run;
+  if (!me || me.stopping) return;
+  me.stopping = true;
+  $('go').disabled = true;
+  release(me);
+  say('Finishing the score…');
+  await me.sent;
+  if (run !== me) return;
+  try {
+    const {svg, name} = await post(`/stop?id=${me.id}`);
+    if (svg) show(svg, false);
+    if (name) say(`Saved as ${name}.`, ...[['musicxml', 'MusicXML'], ['mid', 'MIDI'], ['svg', 'SVG']].map(
+      ([ext, label]) => Object.assign(document.createElement('a'),
+        {href: `/out/${name}.${ext}`, download: `${name}.${ext}`, textContent: label})));
+    else say('No notes found, so nothing was saved. Try singing louder or closer to the mic.');
+  } catch (e) { return fail(me, e.message); }
+  finished();
+}
+</script>
