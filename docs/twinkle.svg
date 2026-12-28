@@ -8,7 +8,7 @@
       <path id="E0A3-ymn11ge" transform="scale(1,-1)" d="M 278 64 Q 278 81 266 92 Q 254 103 235 103 Q 215 103 194 93 Q 29 10 29 -63 Q 33 -82 43 -88.5 Q 53 -95 78 -95 Q 134 -86 206 -33.5 Q 278 19 278 64 Z M 0 -36 Q 0 23 56 80.5 Q 112 138 200 138 Q 250 138 282 111 Q 314 84 314 41 Q 314 -23 246.5 -77.5 Q 179 -132 96 -132 Q 0 -132 0 -36 Z" />
    </defs>
    <style type="text/css">#ymn11ge g.ending, #ymn11ge g.fing, #ymn11ge g.reh, #ymn11ge g.tempo {font-weight:bold;}#ymn11ge g.dir, #ymn11ge g.dynam, #ymn11ge g.mNum {font-style:italic;}#ymn11ge g.label {font-weight:normal;}#ymn11ge ellipse, #ymn11ge path, #ymn11ge polygon, #ymn11ge polyline, #ymn11ge rect {stroke:currentColor}#ymn11ge g.cursor {fill:dodgerblue; color:dodgerblue;}#ymn11ge g.cursor.chord {fill:limegreen; color:limegreen;}#ymn11ge g.placeholder {visibility:hidden}</style>
-   <svg class="definition-scale" color="black" font-family="Times, Tinos, serif" viewBox="0 0 21000 3600">
+   <svg class="definition-scale" width="2100" height="360" color="black" font-family="Times, Tinos, serif" viewBox="0 0 21000 3600">
       <g class="page-margin" transform="translate(500, 500)">
          <g id="i1cysgns" class="mdiv pageMilestone" />
          <g id="j1hkozju" class="score pageMilestone" />
