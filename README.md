@@ -144,3 +144,7 @@ uv run tests/report.py
 - It listens between about 65 and 1000 Hz, roughly C2 to B5.
 - `record` and the live page need a whole number of quarter notes per bar, so 6/8 works and 7/8 doesn't.
 - Built and tested only on a Mac. It opens the score with the macOS `open` command, for one.
+
+## Licence
+
+[MIT](LICENSE). That covers the code. The recordings are not included.
